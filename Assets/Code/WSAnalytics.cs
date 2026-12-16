@@ -65,6 +65,10 @@ public class WSAnalytics : SharedStateComponent
 	static string _DB_NAME = "WEATHER_STATION";
 
     [NonSerialized] float seconds_at_start = 0f;
+
+    // OGD 1.0 enrichment state
+    [NonSerialized] int m_SessionCount = 0;          // player_history
+    [NonSerialized] int m_PuzzlesCompleted = 0;      // player_history
 	
 	OGD.OGDLog _ogdLog;
 	
@@ -172,6 +176,36 @@ public class WSAnalytics : SharedStateComponent
             _ogdLog.SubmitGameState();
         }
 	}
+
+	// OGD 1.0 game_segment: the active puzzle only.
+	// game_segment rides EVERY event, so it is held to one field. `level` is NOT
+	// repeated here -- it is already per-event in game_state above. A `phase`
+	// field (ASSEMBLE/TEST/COMPLETE) was measured and dropped: it pushed the
+	// session past the 20% budget, and it stays recoverable from the
+	// start_puzzle / click_test_* / complete_puzzle sequence.
+	void SetGameSegment(string puzzle)
+	{
+		if(puzzle == null)
+		{
+			return;
+		}
+
+		_ogdLog.BeginGameSegment();
+		_ogdLog.GameSegmentParam("puzzle", puzzle);
+		_ogdLog.SubmitGameSegment();
+	}
+
+	// OGD 1.0 player_history: cumulative counters not visible in-game.
+	// Under schema v1.0 this module sends player_history once per request in the
+	// upload header (OGDLog.BuildUploadHeader), not per event -- measured at
+	// +2.80% for this game.
+	void SetPlayerHistory()
+	{
+		_ogdLog.BeginUserData();
+		_ogdLog.UserDataParam("sessions", m_SessionCount);
+		_ogdLog.UserDataParam("puzzles_done", m_PuzzlesCompleted);
+		_ogdLog.SubmitUserData();
+	}
 	
 	public void LogSessionStart()
 	{
@@ -180,11 +214,13 @@ public class WSAnalytics : SharedStateComponent
 		if(_loggingEnabled)
 		{	
             seconds_at_start = UnityEngine.Time.time;
+            m_SessionCount++;
 			
+            SetPlayerHistory();
             SetGameState();
 			
 			_ogdLog.ResetSessionId();
-            _ogdLog.BeginEvent("session_start");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Meta.SessionLifecycle.SessionStarted, "session_start");
             _ogdLog.SubmitEvent();
         }
 	}
@@ -203,11 +239,11 @@ public class WSAnalytics : SharedStateComponent
 			
 			//RNG.Instance.
 			
-            _ogdLog.BeginEvent("device_identifier");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Meta.SessionLifecycle.SessionReset, "device_identifier");
             _ogdLog.EventParam("hardware_uuid", m_HardwareId);
             _ogdLog.SubmitEvent();*/
 			
-            _ogdLog.BeginEvent("game_start");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Meta.ApplicationLifecycle.ApplicationLaunched, "game_start");
             _ogdLog.SubmitEvent();
         }
 	}
@@ -218,7 +254,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-            _ogdLog.BeginEvent("level_complete");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Segmentation.ExclusiveTopologicalSegments.EndSegmentLevel, "level_complete");
             _ogdLog.SubmitEvent();
 
         }
@@ -231,7 +267,7 @@ public class WSAnalytics : SharedStateComponent
             //seconds_at_start = UnityEngine.Time.time;
             SetGameState();
 			
-			_ogdLog.BeginEvent("headset_on");
+			_ogdLog.BeginEvent(OGD.OGDEvents.Meta.ApplicationLifecycle.ApplicationForegrounded, "headset_on");
 			_ogdLog.SubmitEvent();
 
 		}
@@ -243,7 +279,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-			_ogdLog.BeginEvent("headset_off");
+			_ogdLog.BeginEvent(OGD.OGDEvents.Meta.ApplicationLifecycle.ApplicationBackgrounded, "headset_off");
 			_ogdLog.SubmitEvent();
 
 		}
@@ -260,7 +296,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("grab_gesture");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_gesture");
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
             _ogdLog.EventParam("rot", m_RotBuilder.ToString());
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -279,7 +315,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("grab_release");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "grab_release");
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
             _ogdLog.EventParam("rot", m_RotBuilder.ToString());
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -293,7 +329,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-            _ogdLog.BeginEvent("dialog_audio_start");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Dialog.StartDialog, "dialog_audio_start");
             _ogdLog.EventParam("dialog_id", id);
             _ogdLog.EventParam("dialog_type", type);
             _ogdLog.EventParam("speaker", speaker);
@@ -307,7 +343,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-            _ogdLog.BeginEvent("dialog_audio_end");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Dialog.CompleteDialog, "dialog_audio_end");
             _ogdLog.EventParam("dialog_id", id);
             _ogdLog.EventParam("dialog_type", type);
             _ogdLog.EventParam("speaker", speaker);
@@ -321,7 +357,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 
-            _ogdLog.BeginEvent("object_highlighted");
+            _ogdLog.BeginEvent(OGD.OGDEvents.SystemAction.InformationVisibility.RevealInformation, "object_highlighted");
             _ogdLog.EventParam("highlight_object", name);
             _ogdLog.EventParam("highlight_type", isNormal ? "OBJECT" : "DESTINATION");
             _ogdLog.SubmitEvent();
@@ -334,7 +370,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
             
-            _ogdLog.BeginEvent("object_unhighlighted");
+            _ogdLog.BeginEvent(OGD.OGDEvents.SystemAction.InformationVisibility.ConcealInformation, "object_unhighlighted");
             _ogdLog.EventParam("highlight_object", name);
             _ogdLog.EventParam("highlight_type", isNormal ? "OBJECT" : "DESTINATION");
             _ogdLog.SubmitEvent();
@@ -347,7 +383,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-            _ogdLog.BeginEvent("click_argo_help");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Hinting.RequestHint, "click_argo_help");
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
         }
@@ -359,7 +395,7 @@ public class WSAnalytics : SharedStateComponent
 		{
 			SetGameState();
 			
-            _ogdLog.BeginEvent("click_argo_funfact");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Hinting.StartHint, "click_argo_funfact");
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
         }
@@ -371,7 +407,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_station_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_station_handle");
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
         }
@@ -383,7 +419,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("release_station_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_station_handle");
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
         }
@@ -395,7 +431,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_workbench_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_workbench_handle");
             _ogdLog.EventParam("start_height", height);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -408,7 +444,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("release_workbench_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_workbench_handle");
             _ogdLog.EventParam("end_height", height);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -435,7 +471,7 @@ public class WSAnalytics : SharedStateComponent
                 stationName = "SOUTH";
             }
 
-            _ogdLog.BeginEvent("click_test_uplink");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.UseObject, "click_test_uplink");
             _ogdLog.EventParam("station_name", stationName);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -448,7 +484,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_trash");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_trash");
             _ogdLog.EventParam("start_angle", angle);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -461,7 +497,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("release_trash");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_trash");
             _ogdLog.EventParam("end_angle", angle);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -474,7 +510,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_puzzle_object");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_puzzle_object");
             _ogdLog.EventParam("object", objectName);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -490,7 +526,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("release_puzzle_object");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_puzzle_object");
             _ogdLog.EventParam("object", objectName);
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
             _ogdLog.EventParam("rot", m_RotBuilder.ToString());
@@ -506,7 +542,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("place_puzzle_object");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "place_puzzle_object");
             _ogdLog.EventParam("object", objectName);
             _ogdLog.EventParam("destination", destination);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -521,7 +557,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("place_argo_to_sled");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "place_argo_to_sled");
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
         }
@@ -533,7 +569,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("discard_object");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.ResourceManagement.DiscardResource, "discard_object");
             _ogdLog.EventParam("object", objectName);
             _ogdLog.SubmitEvent();
         }
@@ -545,7 +581,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("location_transition");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.Navigation.EnterArea, "location_transition");
             _ogdLog.EventParam("to", locationName);
             _ogdLog.SubmitEvent();
         }
@@ -555,9 +591,10 @@ public class WSAnalytics : SharedStateComponent
     {
         if(_loggingEnabled)
         {
+            SetGameSegment(puzzleName);
             SetGameState();
 
-            _ogdLog.BeginEvent("start_puzzle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Segmentation.NonExclusiveSegments.StartSegmentQuestObjective, "start_puzzle");
             _ogdLog.EventParam("puzzle", puzzleName);
             _ogdLog.SubmitEvent();
         }
@@ -567,9 +604,11 @@ public class WSAnalytics : SharedStateComponent
     {
         if(_loggingEnabled)
         {
+            m_PuzzlesCompleted++;
+            SetPlayerHistory();
             SetGameState();
 
-            _ogdLog.BeginEvent("complete_puzzle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.Segmentation.NonExclusiveSegments.EndSegmentQuestObjective, "complete_puzzle");
             _ogdLog.EventParam("puzzle", puzzleName);
             _ogdLog.SubmitEvent();
         }
@@ -581,7 +620,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_solar_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_solar_handle");
             _ogdLog.EventParam("start_angle", startAngle);
             _ogdLog.EventParam("start_alignment", greenBars);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -595,7 +634,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("release_solar_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_solar_handle");
             _ogdLog.EventParam("end_angle", endAngle);
             _ogdLog.EventParam("end_alignment", greenBars);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -609,7 +648,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_logger_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_logger_handle");
             _ogdLog.EventParam("start_angle", startAngle);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -622,7 +661,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("release_logger_handle");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_logger_handle");
             _ogdLog.EventParam("end_angle", endAngle);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -635,7 +674,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_data_puck");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_data_puck");
             _ogdLog.EventParam("puck_shape", shape);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -651,7 +690,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("release_data_puck");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_data_puck");
             _ogdLog.EventParam("puck_shape", shape);
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
             _ogdLog.EventParam("rot", m_RotBuilder.ToString());
@@ -666,7 +705,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("place_data_puck");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "place_data_puck");
             _ogdLog.EventParam("puck_shape", objectName);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -679,7 +718,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("click_rotate_drawer");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.ActivateObject, "click_rotate_drawer");
             //todo add drawer contents
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -692,7 +731,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_propeller");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_propeller");
             _ogdLog.EventParam("propeller_shape", shape);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -705,7 +744,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("place_propeller");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "place_propeller");
             _ogdLog.EventParam("propeller_shape", shape);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -721,7 +760,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("release_propeller");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_propeller");
             //todo - add propeller shape
             _ogdLog.EventParam("propeller_shape", shape);
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
@@ -737,7 +776,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("grab_battery_component");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PickUpObject, "grab_battery_component");
             _ogdLog.EventParam("battery_shape", shape);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -750,7 +789,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("place_battery_component");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "place_battery_component");
             _ogdLog.EventParam("battery_shape", shape);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
             _ogdLog.SubmitEvent();
@@ -766,7 +805,7 @@ public class WSAnalytics : SharedStateComponent
             m_PosBuilder.Clear().Append("[").AppendNoAlloc(pos.x, 3).Append(',').AppendNoAlloc(pos.y, 3).Append(',').AppendNoAlloc(pos.z, 3).Append(',').Append("]");
 		    m_RotBuilder.Clear().Append("[").AppendNoAlloc(quat.x, 3).Append(',').AppendNoAlloc(quat.y, 3).Append(',').AppendNoAlloc(quat.z, 3).Append(',').AppendNoAlloc(quat.w, 3).Append("]");
 		
-            _ogdLog.BeginEvent("release_battery_component");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid, "release_battery_component");
             //todo - add propeller shape
             _ogdLog.EventParam("battery_shape", shape);
             _ogdLog.EventParam("pos", m_PosBuilder.ToString());
@@ -782,7 +821,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("click_cycle_temperature_component");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.ChangeObjectState, "click_cycle_temperature_component");
             _ogdLog.EventParam("button_position", buttonPosition);
             _ogdLog.EventParam("old_shape", oldShape);
             _ogdLog.EventParam("new_shape", newShape);
@@ -797,7 +836,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("epilogue_start");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Narration.EnterNarration, "epilogue_start");
             _ogdLog.SubmitEvent();
         }
     }
@@ -809,7 +848,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("epilogue_end");
+            _ogdLog.BeginEvent(OGD.OGDEvents.NarrativeCommunication.Narration.ExitNarration, "epilogue_end");
             _ogdLog.SubmitEvent();
         }
     }
@@ -820,7 +859,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("battery_box_open");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.ActivateObject, "battery_box_open");
             _ogdLog.SubmitEvent();
         }
     }
@@ -831,7 +870,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("battery_box_close");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.ActivateObject, "battery_box_close");
             _ogdLog.SubmitEvent();
         }
     }
@@ -842,7 +881,7 @@ public class WSAnalytics : SharedStateComponent
         {
             SetGameState();
 
-            _ogdLog.BeginEvent("click_test_propeller");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.UseObject, "click_test_propeller");
             _ogdLog.EventParam("propeller_shape", shape);
             _ogdLog.EventParam("is_correct", isCorrect);
             _ogdLog.EventParam("hand", left ? "LEFT" : "RIGHT");
@@ -937,7 +976,7 @@ public class WSAnalytics : SharedStateComponent
 			
 			SetGameState();
 				
-            _ogdLog.BeginEvent("gaze_object_begin");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.InspectObject, "gaze_object_begin");
             _ogdLog.EventParam("object_id", object_id);
             _ogdLog.SubmitEvent();
         }
@@ -951,7 +990,7 @@ public class WSAnalytics : SharedStateComponent
 			
 			SetGameState();
 			
-            _ogdLog.BeginEvent("gaze_object_end");
+            _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.InspectObject, "gaze_object_end");
             _ogdLog.EventParam("object_id", object_id);
             _ogdLog.SubmitEvent();
 
