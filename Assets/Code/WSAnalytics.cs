@@ -69,6 +69,10 @@ public class WSAnalytics : SharedStateComponent
     // OGD 1.0 enrichment state
     [NonSerialized] int m_SessionCount = 0;          // player_history
     [NonSerialized] int m_PuzzlesCompleted = 0;      // player_history
+
+    // OGD 1.0 game_segment state. Both are read by SetGameSegment().
+    [NonSerialized] string m_SegmentPuzzle = null;   // game_segment.puzzle
+    [NonSerialized] string m_SegmentPhase = null;    // game_segment.phase
 	
 	OGD.OGDLog _ogdLog;
 	
@@ -177,12 +181,43 @@ public class WSAnalytics : SharedStateComponent
         }
 	}
 
-	// OGD 1.0 game_segment: the active puzzle only.
-	// game_segment rides EVERY event, so it is held to one field. `level` is NOT
-	// repeated here -- it is already per-event in game_state above. A `phase`
-	// field (ASSEMBLE/TEST/COMPLETE) was measured and dropped: it pushed the
-	// session past the 20% budget, and it stays recoverable from the
-	// start_puzzle / click_test_* / complete_puzzle sequence.
+	// OGD 1.0 game_segment: the active puzzle and the phase of work within it.
+	//
+	// `level` is deliberately NOT repeated here -- it is already written
+	// per-event in game_state above (SetGameState: "level"). Duplicating a
+	// game_state key into game_segment pays for the same value twice and buys
+	// nothing; that is why the original `{level, puzzle, phase}` plan was wrong
+	// quite apart from its cost, and why only `phase` is restored here.
+	//
+	// HISTORY. `phase` was dropped in the enrichment round to get the session
+	// under the 20% data-growth gate (`{level, puzzle, phase}` measured
+	// +22.55%). On 2026-12-16 David relaxed that gate -- "add whatever fields
+	// are needed to get a good log" -- so `phase` is back. It is real new
+	// information: without it, telling whether a click belongs to assembling a
+	// puzzle or to testing the result means replaying the
+	// start_puzzle / click_test_* / complete_puzzle sequence in order.
+	//
+	// A null field is omitted rather than sent as "null", so events logged
+	// outside any puzzle pay nothing for these keys.
+	void SetGameSegment()
+	{
+		if(m_SegmentPuzzle == null && m_SegmentPhase == null)
+		{
+			return;
+		}
+
+		_ogdLog.BeginGameSegment();
+		if(m_SegmentPuzzle != null)
+		{
+			_ogdLog.GameSegmentParam("puzzle", m_SegmentPuzzle);
+		}
+		if(m_SegmentPhase != null)
+		{
+			_ogdLog.GameSegmentParam("phase", m_SegmentPhase);
+		}
+		_ogdLog.SubmitGameSegment();
+	}
+
 	void SetGameSegment(string puzzle)
 	{
 		if(puzzle == null)
@@ -190,9 +225,8 @@ public class WSAnalytics : SharedStateComponent
 			return;
 		}
 
-		_ogdLog.BeginGameSegment();
-		_ogdLog.GameSegmentParam("puzzle", puzzle);
-		_ogdLog.SubmitGameSegment();
+		m_SegmentPuzzle = puzzle;
+		SetGameSegment();
 	}
 
 	// OGD 1.0 player_history: cumulative counters not visible in-game.
@@ -455,6 +489,12 @@ public class WSAnalytics : SharedStateComponent
     {
         if(_loggingEnabled)
         {
+            // Testing the build is the puzzle's second phase.
+            if(m_SegmentPuzzle != null && m_SegmentPhase != "TEST")
+            {
+                m_SegmentPhase = "TEST";
+                SetGameSegment();
+            }
             SetGameState();
 
             string stationName = "";
@@ -591,7 +631,10 @@ public class WSAnalytics : SharedStateComponent
     {
         if(_loggingEnabled)
         {
-            SetGameSegment(puzzleName);
+            // A puzzle opens in its assembly phase.
+            m_SegmentPuzzle = puzzleName;
+            m_SegmentPhase = "ASSEMBLE";
+            SetGameSegment();
             SetGameState();
 
             _ogdLog.BeginEvent(OGD.OGDEvents.Segmentation.NonExclusiveSegments.StartSegmentQuestObjective, "start_puzzle");
@@ -606,11 +649,18 @@ public class WSAnalytics : SharedStateComponent
         {
             m_PuzzlesCompleted++;
             SetPlayerHistory();
+            // The completing event still belongs to the puzzle, so mark the
+            // phase COMPLETE before submitting and clear the segment after.
+            m_SegmentPhase = "COMPLETE";
+            SetGameSegment();
             SetGameState();
 
             _ogdLog.BeginEvent(OGD.OGDEvents.Segmentation.NonExclusiveSegments.EndSegmentQuestObjective, "complete_puzzle");
             _ogdLog.EventParam("puzzle", puzzleName);
             _ogdLog.SubmitEvent();
+
+            m_SegmentPuzzle = null;
+            m_SegmentPhase = null;
         }
     }
 
@@ -879,6 +929,12 @@ public class WSAnalytics : SharedStateComponent
     {
         if(_loggingEnabled)
         {
+            // Testing the build is the puzzle's second phase.
+            if(m_SegmentPuzzle != null && m_SegmentPhase != "TEST")
+            {
+                m_SegmentPhase = "TEST";
+                SetGameSegment();
+            }
             SetGameState();
 
             _ogdLog.BeginEvent(OGD.OGDEvents.PlayerAction.PointAndClick.UseObject, "click_test_propeller");
